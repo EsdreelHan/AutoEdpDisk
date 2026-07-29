@@ -77,6 +77,8 @@ namespace AutoEdpDisk
         private string bootDriveLetter = "";
         private bool loginSucceeded = false;
         private int loginRetryCount = 0;
+        private readonly object launchLock = new object();
+        private bool isLaunching = false;
         private bool autoStart = false;
 
         public MainForm()
@@ -564,7 +566,9 @@ namespace AutoEdpDisk
                         if (File.Exists(exePath))
                         {
                             string key = drive.RootDirectory.FullName.TrimEnd('\\');
-                            if (processedDrives.Add(key))
+                            if (loginSucceeded) continue;
+                            lock (launchLock)
+                            if (processedDrives.Add(key) && !loginSucceeded)
                             { bootDriveLetter = key; AppendLog("\u53D1\u73B0U\u76D8: " + key); LaunchAndLogin(exePath); }
                         }
                     }
@@ -598,7 +602,9 @@ namespace AutoEdpDisk
                 if (File.Exists(exePath))
                 {
                     string key = driveName.TrimEnd('\\');
-                    if (processedDrives.Add(key))
+                    if (loginSucceeded) return;
+                    lock (launchLock)
+                    if (processedDrives.Add(key) && !loginSucceeded)
                     { bootDriveLetter = key; AppendLog("USB\u63D2\u5165: " + driveName); LaunchAndLogin(exePath); }
                 }
             }
@@ -619,7 +625,9 @@ namespace AutoEdpDisk
                         if (File.Exists(exePath))
                         {
                             string key = drive.RootDirectory.FullName.TrimEnd('\\');
-                            if (processedDrives.Add(key))
+                            if (loginSucceeded) continue;
+                            lock (launchLock)
+                            if (processedDrives.Add(key) && !loginSucceeded)
                             { bootDriveLetter = key; AppendLog("\u53D1\u73B0U\u76D8(\u8F6E\u8BE2): " + key); LaunchAndLogin(exePath); }
                         }
                     }
@@ -654,13 +662,19 @@ namespace AutoEdpDisk
                 }
                 foreach (var key in toRemove) processedDrives.Remove(key);
 
-                if (!loginSucceeded && !string.IsNullOrEmpty(bootDriveLetter))
+                if (!loginSucceeded && !isLaunching && !string.IsNullOrEmpty(bootDriveLetter))
                 {
                     IntPtr h = FindEdpWindow();
                     if (h != IntPtr.Zero)
                     {
-                        AppendLog("\u68C0\u6D4B\u5230\u672A\u767B\u5F55\u7A97\u53E3\uFF0C\u91CD\u8BD5\u767B\u5F55...");
-                        AutoLogin();
+                        lock (launchLock)
+                        if (!loginSucceeded)
+                        {
+                            isLaunching = true;
+                            AppendLog("检测到未登录窗口，重试登录...");
+                            AutoLogin();
+                            isLaunching = false;
+                        }
                     }
                 }
             }
