@@ -75,6 +75,8 @@ namespace AutoEdpDisk
         private string exeName = "EdpEDisk.exe";
         private string configPath;
         private string bootDriveLetter = "";
+        private bool loginSucceeded = false;
+        private int loginRetryCount = 0;
         private bool autoStart = false;
 
         public MainForm()
@@ -339,15 +341,27 @@ namespace AutoEdpDisk
 
         void AutoLogin()
         {
+            loginSucceeded = false;
+            loginRetryCount = 0;
             AppendLog("等待登录窗口...");
 
-            IntPtr hWnd = FindEdpWindow();
+            IntPtr hWnd = IntPtr.Zero;
+            for (int retry = 0; retry < 15; retry++)
+            {
+                hWnd = FindEdpWindow();
+                if (hWnd != IntPtr.Zero) break;
+                if (retry < 2) { AppendLog("窗口未就绪，等待..."); }
+                Thread.Sleep(1000);
+            }
+
             if (hWnd == IntPtr.Zero)
             {
-                AppendLog("未找到登录窗口");
+                AppendLog("未找到登录窗口(超时)");
                 DumpAllWindows();
                 return;
             }
+
+            AppendLog("已找到登录窗口");
 
             // Try each selected password
             for (int i = 0; i < 5; i++)
@@ -377,11 +391,13 @@ namespace AutoEdpDisk
                 // Check if login succeeded
                 if (FindAnyEdpWindow() == IntPtr.Zero)
                 {
+                    loginSucceeded = true;
                     AppendLog("登录成功!");
                     MinimizeEdpWindow();
                     return;
                 }
 
+                loginRetryCount++;
                 // Failed - try to dismiss error dialog (press Enter to click “确定”)
                 AppendLog("密码错误，关闭提示...");
                 SendKeys.SendWait("{ENTER}");
@@ -577,7 +593,7 @@ namespace AutoEdpDisk
                 var p = e.NewEvent.Properties["DriveName"];
                 if (p != null && p.Value != null) driveName = p.Value.ToString();
                 if (string.IsNullOrEmpty(driveName)) return;
-                Thread.Sleep(2000);
+                Thread.Sleep(3000);
                 string exePath = driveName.TrimEnd('\\') + "\\" + exeName;
                 if (File.Exists(exePath))
                 {
@@ -637,6 +653,16 @@ namespace AutoEdpDisk
                     if (!found) toRemove.Add(key);
                 }
                 foreach (var key in toRemove) processedDrives.Remove(key);
+
+                if (!loginSucceeded && !string.IsNullOrEmpty(bootDriveLetter))
+                {
+                    IntPtr h = FindEdpWindow();
+                    if (h != IntPtr.Zero)
+                    {
+                        AppendLog("\u68C0\u6D4B\u5230\u672A\u767B\u5F55\u7A97\u53E3\uFF0C\u91CD\u8BD5\u767B\u5F55...");
+                        AutoLogin();
+                    }
+                }
             }
             catch (Exception ex) { AppendLog("\u8F6E\u8BE2\u5F02\u5E38: " + ex.Message); }
         }
@@ -700,7 +726,7 @@ namespace AutoEdpDisk
 
         void LaunchAndLogin(string exePath)
         {
-            try { AppendLog("\u542F\u52A8: " + exePath); Process.Start(exePath); Thread.Sleep(2000); AutoLogin(); }
+            try { AppendLog("\u542F\u52A8: " + exePath); Process.Start(exePath); Thread.Sleep(4000); AutoLogin(); }
             catch (Exception ex) { AppendLog("\u542F\u52A8\u5931\u8D25: " + ex.Message); }
         }
     }
